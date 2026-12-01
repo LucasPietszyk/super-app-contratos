@@ -17,7 +17,7 @@
   <div class="card destaque"><span>Firme no período (NF + BM aprovado)</span><b>R$ {{ periodo_firme|brl0 }}</b><small>{% if periodo_geral %}{{ periodo_firme|pctfr:periodo_geral }} do total{% endif %}</small></div>
   {% for t in totais %}<div class="card"><span><i class="leg o-{{ t.origem }}"></i>{{ t.rotulo }}</span><b>R$ {{ t.periodo|brl0 }}</b></div>{% endfor %}
 </div>
-<p class="mut" style="margin-top:-6px">{% if visao == "faturamento" %}Valor da NF no mês de competência. BM aprovado entra pelo líquido do BM (medição − descontos); quando a NF do BM é lançada, ele passa a contar como faturado.{% else %}Valor que entra no caixa: NF − descontos (adiantamento, retenção, impostos lançados), na data pela condição de pagamento do contrato (prazo e dias de pagamento; NF no dia {{ "25" }} quando a data não foi lançada).{% endif %} Projeção de um mês que já tem BM é substituída pelo BM e não soma.</p>
+<p class="mut" style="margin-top:-6px">{% if visao == "faturamento" %}Valor da NF no mês de competência. BM aprovado entra pelo líquido do BM (medição − descontos); quando a NF do BM é lançada, ele passa a contar como faturado.{% else %}Valor que entra no caixa: NF − descontos (adiantamento, retenção, impostos lançados), na data pela condição de pagamento do contrato (prazo e dias de pagamento; NF no dia {{ "25" }} quando a data não foi lançada).{% endif %} O BM do mês abate a projeção pelo valor: a parte coberta é substituída e não soma; a sobra aparece como “projeção a reprogramar”. BM em rascunho não abate a projeção.</p>
 
 <section class="painel">
   <h2>Mês a mês</h2>

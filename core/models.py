@@ -3,10 +3,10 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
-from django.db import models
+from django.db import models, transaction
 from django.forms.models import model_to_dict
 
-from core.middleware import usuario_atual
+from core.middleware import lote_atual, origem_atual, usuario_atual
 
 
 class Organizacao(models.Model):
@@ -31,7 +31,7 @@ class Perfil(models.TextChoices):
     FINANCEIRO = "financeiro", "Financeiro"
 
 
-class PerfilUsuario(models.Model):
+class PerfilUsuario(models.Model):  # auditado por sinal (core.auditoria): perfis são permissões de acesso
     """Uma pessoa pode ter mais de um perfil (hipótese H5)."""
     usuario = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="perfil")
     organizacao = models.ForeignKey(Organizacao, on_delete=models.PROTECT)
@@ -70,10 +70,13 @@ class AuditLog(models.Model):
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     tabela = models.CharField(max_length=80)
     registro = models.CharField(max_length=40)
-    acao = models.CharField(max_length=20)  # criar, alterar, excluir
+    acao = models.CharField(max_length=20)  # criar, alterar, excluir, login, login_falhou, logout
     antes = models.JSONField(null=True, blank=True)
     depois = models.JSONField(null=True, blank=True)
     contrato_id = models.BigIntegerField(null=True, blank=True, db_index=True)
+    lote = models.UUIDField(null=True, blank=True, db_index=True,
+                            help_text="Mesma operação (requisição ou comando): agrupa alterações em lote.")
+    origem = models.CharField(max_length=200, blank=True, help_text="Tela, admin ou comando que gravou.")
 
     class Meta:
         ordering = ["-quando", "-id"]
@@ -94,8 +97,60 @@ class AuditLog(models.Model):
         return [(c, antes.get(c), depois.get(c)) for c in campos if antes.get(c) != depois.get(c)]
 
 
+def registrar(instancia, acao, antes, depois, contrato_id=None, registro=None):
+    """Grava uma linha no log com usuário, lote e origem da operação atual."""
+    return AuditLog.objects.create(
+        usuario=usuario_atual(), tabela=str(instancia._meta.verbose_name), registro=str(registro or instancia.pk),
+        acao=acao, antes=antes, depois=depois, contrato_id=contrato_id, lote=lote_atual(), origem=origem_atual())
+
+
+def _contrato(instancia):
+    f = getattr(instancia, "contrato_auditoria", None)
+    return f() if f else getattr(instancia, "contrato_id", None)
+
+
+class AuditadoQuerySet(models.QuerySet):
+    """Operações em lote também deixam rastro, linha a linha, no mesmo lote."""
+
+    def update(self, **kwargs):
+        with transaction.atomic(using=self.db):
+            antes = {o.pk: _serializar(o) for o in self._chain()}
+            n = super().update(**kwargs)
+            for o in self.model._base_manager.using(self.db).filter(pk__in=list(antes)):
+                depois = _serializar(o)
+                if depois != antes[o.pk]:
+                    registrar(o, "alterar", antes[o.pk], depois, _contrato(o))
+        return n
+
+    def bulk_create(self, objs, *args, **kwargs):
+        with transaction.atomic(using=self.db):
+            criados = super().bulk_create(objs, *args, **kwargs)
+            for o in criados:
+                if o.pk is not None:
+                    registrar(o, "criar", None, _serializar(o), _contrato(o))
+        return criados
+
+    def bulk_update(self, objs, fields, *args, **kwargs):
+        objs = list(objs)
+        with transaction.atomic(using=self.db):
+            pks = [o.pk for o in objs]
+            antes = {o.pk: _serializar(o) for o in self.model._base_manager.using(self.db).filter(pk__in=pks)}
+            n = super().bulk_update(objs, fields, *args, **kwargs)
+            for o in self.model._base_manager.using(self.db).filter(pk__in=pks):
+                depois = _serializar(o)
+                if depois != antes.get(o.pk):
+                    registrar(o, "alterar", antes.get(o.pk), depois, _contrato(o))
+        return n
+
+
 class Auditado(models.Model):
-    """Grava antes/depois no AuditLog a cada criação, alteração ou exclusão."""
+    """Grava antes/depois no AuditLog a cada criação ou alteração.
+
+    Exclusões (uma a uma, em lote, pelo admin ou em cascata) são registradas pelos sinais de core.auditoria;
+    update/bulk_create/bulk_update pelo AuditadoQuerySet.
+    """
+
+    objects = AuditadoQuerySet.as_manager()
 
     class Meta:
         abstract = True
@@ -106,22 +161,10 @@ class Auditado(models.Model):
     def save(self, *args, **kwargs):
         antes = None
         if self.pk:
-            anterior = type(self).objects.filter(pk=self.pk).first()
+            anterior = type(self)._base_manager.filter(pk=self.pk).first()
             antes = _serializar(anterior) if anterior else None
         super().save(*args, **kwargs)
         depois = _serializar(self)
         if antes != depois:
-            AuditLog.objects.create(
-                usuario=usuario_atual(), tabela=self._meta.verbose_name, registro=str(self.pk),
-                acao="alterar" if antes else "criar", antes=antes, depois=depois,
-                contrato_id=self.contrato_auditoria())
+            registrar(self, "alterar" if antes else "criar", antes, depois, self.contrato_auditoria())
         return self
-
-    def delete(self, *args, **kwargs):
-        antes = _serializar(self)
-        contrato = self.contrato_auditoria()
-        pk = self.pk
-        resultado = super().delete(*args, **kwargs)
-        AuditLog.objects.create(usuario=usuario_atual(), tabela=self._meta.verbose_name, registro=str(pk),
-                                acao="excluir", antes=antes, depois=None, contrato_id=contrato)
-        return resultado

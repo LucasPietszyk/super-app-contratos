@@ -19,10 +19,13 @@ Instale o Python (python.org, marcando "Add python.exe to PATH") e dê dois cliq
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+export DJANGO_DEBUG=1                                   # obrigatório fora de produção (Windows: set DJANGO_DEBUG=1)
 python manage.py migrate
 python manage.py seed_demo                              # dados FICTÍCIOS de demonstração
-DJANGO_DEBUG=1 python manage.py runserver               # http://127.0.0.1:8000
+python manage.py runserver                              # http://127.0.0.1:8000
 ```
+
+Sem `DJANGO_DEBUG=1` o app entende que está em produção e só inicia com `DJANGO_SECRET_KEY` forte (50+ caracteres) e `DJANGO_ALLOWED_HOSTS`. Em hospedagem (Render, Railway ou `DJANGO_AMBIENTE=producao`) `DJANGO_DEBUG=1` é recusado. Os testes (`python manage.py test`) rodam sem variáveis.
 
 Usuários de demonstração (senha `demo1234`): `diretoria`, `gestor`, `pcp`, `obra`, `comercial`, `financeiro`, `suprimentos`.
 Entre com perfis diferentes para ver o que cada um enxerga (ex.: `financeiro` não vê margem).
@@ -30,7 +33,7 @@ Entre com perfis diferentes para ver o que cada um enxerga (ex.: `financeiro` n�
 ## Testes
 
 ```bash
-python manage.py test                 # 43 testes: regras de cálculo, fluxo do BM, permissões, auditoria, importação
+python manage.py test                 # 69 testes: cálculo, BM, previsão, permissões, auditoria, segurança, concorrência
 python -m unittest dominio.tests      # só as regras de cálculo (sem banco)
 ```
 

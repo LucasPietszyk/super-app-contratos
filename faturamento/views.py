@@ -2,6 +2,7 @@ from datetime import date
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -85,29 +86,38 @@ def lancar(request, contrato_pk):
         valor = numero(request.POST.get("valor_nf", "0"))
         if valor < 0:
             raise ValueError("Valor não pode ser negativo.")
-        bm = None
-        if request.POST.get("bm"):
-            bm = BM.objects.filter(pk=request.POST["bm"], contrato=contrato).first()
-            if bm is None:
-                raise Http404()
-            if tipo != Lancamento.Tipo.FATURADO:
-                raise ValueError("Só NF emitida (faturado) pode ser ligada a um BM.")
-            if bm.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO).exists():
-                raise ValueError(f"O {bm.rotulo} já tem NF lançada.")
         data_nf = None
         if request.POST.get("data_nf"):
             data_nf = date.fromisoformat(request.POST["data_nf"])
-        Lancamento.objects.create(
-            contrato=contrato, tipo=tipo, competencia=competencia,
-            descricao=(request.POST.get("descricao", "").strip() or ("NF" if tipo == "faturado" else "Projeção"))[:200],
-            valor_nf=valor, descontos=numero(request.POST.get("descontos", "0")),
-            obs_descontos=request.POST.get("obs_descontos", "").strip()[:200], bm=bm,
-            numero_nf=request.POST.get("numero_nf", "").strip()[:30], data_nf=data_nf)
+        with transaction.atomic():
+            bm = None
+            if request.POST.get("bm"):
+                # Trava o BM: duas NFs lançadas ao mesmo tempo não passam pela checagem juntas.
+                bm = BM.objects.select_for_update().filter(pk=request.POST["bm"], contrato=contrato).first()
+                if bm is None:
+                    raise Http404()
+                if tipo != Lancamento.Tipo.FATURADO:
+                    raise ValueError("Só NF emitida (faturado) pode ser ligada a um BM.")
+                if bm.status != BM.Status.LIBERADO:
+                    raise ValueError(f"O {bm.rotulo} está {bm.get_status_display().lower()}: "
+                                     "só BM liberado para faturamento recebe NF.")
+                if bm.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO).exists():
+                    raise ValueError(f"O {bm.rotulo} já tem NF lançada.")
+            _criar_lancamento(request, contrato, tipo, competencia, valor, bm, data_nf)
     except (ValueError, TypeError) as e:
         messages.error(request, str(e) or "Confira os valores.")
         return redirect(volta)
     messages.success(request, "Lançamento registrado.")
     return redirect(volta)
+
+
+def _criar_lancamento(request, contrato, tipo, competencia, valor, bm, data_nf):
+    Lancamento.objects.create(
+        contrato=contrato, tipo=tipo, competencia=competencia,
+        descricao=(request.POST.get("descricao", "").strip() or ("NF" if tipo == "faturado" else "Projeção"))[:200],
+        valor_nf=valor, descontos=numero(request.POST.get("descontos", "0")),
+        obs_descontos=request.POST.get("obs_descontos", "").strip()[:200], bm=bm,
+        numero_nf=request.POST.get("numero_nf", "").strip()[:30], data_nf=data_nf)
 
 
 @login_required

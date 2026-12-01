@@ -3,15 +3,43 @@
 Tudo que muda entre ambientes vem de variáveis de ambiente (ver .env.example).
 """
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-inseguro-troque-em-producao")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",") if h]
+# Seguro por padrão: DEBUG só liga com DJANGO_DEBUG=1 (os atalhos iniciar_teste.* já fazem isso).
+DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
+TESTANDO = len(sys.argv) > 1 and sys.argv[1] == "test"
+PRODUCAO = not DEBUG and not TESTANDO
+CHAVE_DEV = "dev-inseguro-troque-em-producao"
+
+# Plataformas de hospedagem e marcação explícita: nesses ambientes DEBUG ligado é recusado.
+EM_HOSPEDAGEM = os.environ.get("DJANGO_AMBIENTE") == "producao" or any(
+    os.environ.get(v) for v in ("RENDER", "RAILWAY_ENVIRONMENT", "DYNO"))
+if DEBUG and EM_HOSPEDAGEM:
+    raise ImproperlyConfigured("DJANGO_DEBUG=1 não é permitido em produção.")
+
+
+def _chave_segura(chave: str) -> bool:
+    return (len(chave) >= 50 and len(set(chave)) >= 5 and chave != CHAVE_DEV
+            and not chave.startswith("django-insecure"))
+
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if PRODUCAO and not _chave_segura(SECRET_KEY):
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY ausente ou fraca (mínimo 50 caracteres). "
+        "Para rodar localmente, defina DJANGO_DEBUG=1.")
+SECRET_KEY = SECRET_KEY or CHAVE_DEV
+
+ALLOWED_HOSTS = [h for h in os.environ.get(
+    "DJANGO_ALLOWED_HOSTS", "" if PRODUCAO else "localhost,127.0.0.1,testserver").split(",") if h]
+if PRODUCAO and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured("Defina DJANGO_ALLOWED_HOSTS com o domínio de produção.")
 CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 
 INSTALLED_APPS = [
@@ -85,7 +113,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
-                    if not DEBUG else "django.contrib.staticfiles.storage.StaticFilesStorage"},
+                    if PRODUCAO else "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -93,9 +121,20 @@ LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
 
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = PRODUCAO
+CSRF_COOKIE_SECURE = PRODUCAO
+SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_AGE = 60 * 60 * 10  # 10 horas
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+if PRODUCAO:
+    # Render/Railway terminam o HTTPS no proxy e avisam pelo cabeçalho.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "1") == "1"
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", str(60 * 60 * 24 * 30)))
+# Subdomínios e preload do HSTS dependem do domínio próprio (ainda não definido).
+SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
 
 # Premissa da previsão: dia do mês em que a NF sai quando a data não foi lançada.
 DIA_NF_PADRAO = int(os.environ.get("DIA_NF_PADRAO", "25"))

@@ -44,7 +44,12 @@ class BM(Auditado):
         verbose_name = "boletim de medição"
         verbose_name_plural = "boletins de medição"
         ordering = ["contrato", "numero", "revisao"]
-        constraints = [models.UniqueConstraint(fields=["contrato", "numero", "revisao"], name="bm_numero_unico")]
+        constraints = [
+            models.UniqueConstraint(fields=["contrato", "numero", "revisao"], name="bm_numero_unico"),
+            # Um BM em andamento por contrato, garantido também pelo banco (corrida entre dois cliques).
+            models.UniqueConstraint(fields=["contrato"], condition=models.Q(status__in=["rascunho", "revisao", "enviado"]),
+                                    name="bm_um_aberto_por_contrato"),
+        ]
 
     def __str__(self):
         rev = f" rev. {self.revisao}" if self.revisao else ""

@@ -25,7 +25,13 @@ Hipóteses adotadas para não bloquear o protótipo (PRD, seção de premissas).
 | D20 | Previsão separa a origem de cada valor: faturado (NF emitida), BM aprovado (NF a emitir), BM em aprovação e projeção; projeção de mês com BM é substituída; NF ligada a um BM tira o BM da previsão | Não contar duas vezes; mostrar o que é firme | Lucas |
 | D21 | Base real carregada por pacote JSON (fora do repositório) com BMs históricos já liberados e valores congelados como emitidos; Josapar BM1–BM10 consolidados em um BM histórico + BM11 | Itens por BM antigos não existem; o BM11 traz acumulado anterior e avanço do mês | Lucas |
 | D22 | NF sem data: dia 25 do mês de competência (premissa DIA_NF_PADRAO); recebimento = NF − descontos lançados (adiantamento, retenção, impostos), pela condição de pagamento | Premissa do app de previsão | Financeiro |
-| D15 | Criação de itens do BM em lote não gera uma linha de auditoria por item (o BM e cada alteração posterior geram) | Volume; o evento "BM criado" registra a origem | — |
+| D15 | ~~Criação de itens do BM em lote não gera uma linha de auditoria por item~~ Substituída pela D26: `bulk_create` agora registra cada item, no lote da operação | — | — |
+| D23 | Previsão: o BM do mês abate a projeção pelo valor; a parte coberta fica "substituída" (não soma) e a sobra vira "projeção a reprogramar" (soma, sinalizada). BM em rascunho não abate e não soma | Auditoria externa (item 4): rascunho vazio zerava o mês; substituição integral sumia com a diferença | Lucas |
+| D24 | NF só pode ser ligada a BM liberado; o BM fica travado durante o lançamento | Auditoria externa (item 8) | Lucas |
+| D25 | Um BM em andamento por contrato garantido por restrição no banco; criação de BM e configuração de faturamento travam a linha do contrato | Auditoria externa (item 11): dois cliques simultâneos geravam erro 500 | — |
+| D26 | Auditoria cobre alterações em lote (`update`, `bulk_*`), exclusões (inclusive em massa e em cascata), usuários, perfis, acesso a contratos e login; cada operação tem `lote` e `origem`. Admin não altera NF emitida, revisão aprovada nem item já medido | Auditoria externa (item 7) | — |
+| D27 | Seguro por padrão: DEBUG só com `DJANGO_DEBUG=1`; sem ele, exige chave forte e hosts; DEBUG recusado em hospedagem; HTTPS, HSTS e `check --deploy` no build | Auditoria externa (item 9) | — |
+| D28 | Impostos sobre faturamento e receita líquida ficam para a fase C, com alíquotas por empresa e por vigência (reforma tributária: CBS/IBS) | Lucas vai confirmar com o Fiscal | Lucas |
 
 ## Fora do escopo desta entrega
 Notas fiscais e alocação BM → NF, títulos e recebimentos, previsão de caixa, custos realizados e comprometidos, EAC, aditivos e pleitos, anexos, integração com Omie, agente de IA da planilha de gastos.

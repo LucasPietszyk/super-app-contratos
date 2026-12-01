@@ -93,12 +93,13 @@ td.nowrap{white-space:nowrap}
 td input.obs{width:100%;min-width:150px;min-height:32px;font-size:12.5px}
 .barra-lancamento .acoes form{margin:0}
 /* previsão: origem de cada valor */
-.o-faturado{--c:#173e56}.o-bm_aprovado{--c:#1f7a4d}.o-bm_em_aprovacao{--c:#2563a6}.o-projecao{--c:#e17638}.o-projecao_substituida{--c:#b8c2cc}
+.o-faturado{--c:#173e56}.o-bm_aprovado{--c:#1f7a4d}.o-bm_em_aprovacao{--c:#2563a6}.o-projecao{--c:#e17638}.o-projecao_substituida{--c:#b8c2cc}.o-projecao_a_reprogramar{--c:#b42318}.o-bm_rascunho{--c:#98a2ad}
 i.leg{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-1px}
 i.leg.o-projecao{background:repeating-linear-gradient(45deg,var(--c) 0 3px,#fbd9c3 3px 6px)}
 .parte{border-right:3px solid var(--c);padding-right:6px;margin:1px 0;white-space:nowrap}
 .parte.o-projecao{border-right-style:dashed;color:#8a4a1f}
 .parte.o-projecao_substituida{text-decoration:line-through;color:#98a2ad}
+.parte.o-bm_rascunho{font-style:italic;color:#98a2ad}
 table.previsao tfoot tr.sub td{background:#fafbfc;font-size:12.5px}
 .barras{display:flex;gap:14px;align-items:flex-end;height:190px;padding:6px 4px 0}
 .barra-mes{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px}

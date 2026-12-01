@@ -33,6 +33,11 @@ def mes(texto):
 
 
 class Command(BaseCommand):
+    def execute(self, *args, **options):
+        from core.middleware import operacao
+        with operacao("comando importar_base_real"):
+            return super().execute(*args, **options)
+
     help = "Importa a base real (contratos, itens, BMs históricos e previsão)."
 
     def add_arguments(self, parser):

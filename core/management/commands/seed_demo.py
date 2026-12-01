@@ -53,6 +53,11 @@ TOTAL = Decimal("12000000.00")
 
 
 class Command(BaseCommand):
+    def execute(self, *args, **options):
+        from core.middleware import operacao
+        with operacao("comando seed_demo"):
+            return super().execute(*args, **options)
+
     help = "Cria dados fictícios de demonstração."
 
     def add_arguments(self, parser):

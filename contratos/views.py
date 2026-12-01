@@ -9,7 +9,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
 from contratos import importacao
-from contratos.models import BlocoFaturamento, EmpresaFaturadora
+from contratos.models import BlocoFaturamento, Contrato, EmpresaFaturadora
 from contratos.indicadores import indicadores
 from core.models import AuditLog
 from core.permissoes import contrato_ou_404, contratos_visiveis, exigir, pode
@@ -83,12 +83,12 @@ def detalhe(request, pk):
     if aba == "faturamento":
         from faturamento.servicos import linhas_do_contrato
         ctx["linhas_fat"] = linhas_do_contrato(contrato)
-        ctx["bms_sem_nf"] = [b for b in contrato.bms.filter(status__in=BM.APROVADOS).order_by("-numero")
+        ctx["bms_sem_nf"] = [b for b in contrato.bms.filter(status=BM.Status.LIBERADO).order_by("-numero")
                              if not b.lancamentos.filter(tipo="faturado").exists()]
         ctx["tot_fat"] = {
             "faturado": sum((l.faturamento for l in ctx["linhas_fat"] if l.origem == "faturado"), Decimal("0")),
             "firme": sum((l.faturamento for l in ctx["linhas_fat"] if l.firme), Decimal("0")),
-            "projecao": sum((l.faturamento for l in ctx["linhas_fat"] if l.origem in ("projecao", "bm_em_aprovacao")),
+            "projecao": sum((l.faturamento for l in ctx["linhas_fat"] if l.origem in ("projecao", "projecao_a_reprogramar", "bm_em_aprovacao")),
                             Decimal("0")),
         }
     if aba == "historico":
@@ -174,6 +174,7 @@ def configurar_faturamento(request, pk):
     from django.db import transaction
     try:
         with transaction.atomic():
+            Contrato.objects.select_for_update().filter(pk=contrato.pk).first()  # serializa com a criação de BM
             nova = request.POST.get("nova_empresa", "").strip()
             if nova:
                 EmpresaFaturadora.objects.get_or_create(organizacao=contrato.organizacao, nome=nova[:200])

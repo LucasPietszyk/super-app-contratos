@@ -263,3 +263,62 @@ class PreenchimentoEBlocos(TestCase):
         self.assertEqual(bm.itens.get(item=i["1.1"]).medida_atual, D("25"))
         self.assertContains(self.client.get(f"/bms/{bm.pk}/"), "Onde o item está")
 
+
+
+class Concorrencia(TestCase):
+    """Item 11 da auditoria: um BM em andamento por contrato, garantido também pelo banco."""
+
+    def setUp(self):
+        montar(self)
+
+    def test_banco_recusa_segundo_bm_aberto(self):
+        from django.db import IntegrityError, transaction
+        servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BM.objects.create(contrato=self.contrato, numero=99, competencia=date(2026, 11, 1))
+
+    def test_estorno_abre_revisao_sem_violar_a_regra(self):
+        b = servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+        servicos.salvar_avanco(b, {self.itens["1.1"].pk: 10}, self.pcp)
+        servicos.transicionar(b, "enviar_revisao", self.pcp)
+        servicos.transicionar(b, "enviar_cliente", self.gestor)
+        _, nova = servicos.transicionar(b, "devolver", self.gestor, "ajustar quantidades")
+        self.assertEqual(nova.status, BM.Status.RASCUNHO)
+        self.assertEqual(self.contrato.bms.filter(status__in=BM.ABERTOS).count(), 1)
+
+
+from unittest import skipUnless  # noqa: E402
+
+from django.db import connection  # noqa: E402
+from django.test import TransactionTestCase  # noqa: E402
+
+
+@skipUnless(connection.vendor == "postgresql", "trava de linha só existe no PostgreSQL")
+class ConcorrenciaPostgres(TransactionTestCase):
+    """Dois pedidos simultâneos de 'novo BM': um cria, o outro recebe mensagem (nunca erro 500)."""
+
+    def setUp(self):
+        montar(self)
+
+    def test_dois_cliques_simultaneos(self):
+        import threading
+        from django.db import connections
+        barreira, resultados = threading.Barrier(2), []
+
+        def abrir():
+            try:
+                barreira.wait()
+                servicos.criar_bm(self.contrato, date(2026, 10, 1), self.pcp)
+                resultados.append("criado")
+            except RegraViolada:
+                resultados.append("recusado")
+            except Exception as e:  # noqa: BLE001
+                resultados.append(type(e).__name__)
+            finally:
+                connections.close_all()
+
+        threads = [threading.Thread(target=abrir) for _ in range(2)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(sorted(resultados), ["criado", "recusado"])
+        self.assertEqual(BM.objects.filter(contrato=self.contrato).count(), 1)

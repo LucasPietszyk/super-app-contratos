@@ -23,12 +23,15 @@ AuditLog                                        (antes/depois de toda alteraçã
 | BM | número, revisão, competência, período, status, desconto_direto, versão, medicao_aprovada, retencao, amortizacao, liquido | valores congelados na aprovação |
 | BMItem | medida_atual, valor_atual, medida_aceita, valor_aceito, glosa | anterior = soma dos BMs aprovados de número menor |
 | BMEvento | de_status, para_status, usuário, quando, comentário | linha do tempo do BM |
-| AuditLog | quando, usuário, tabela, registro, ação, antes, depois, contrato_id | não pode ser alterado nem apagado |
+| AuditLog | quando, usuário, tabela, registro, ação, antes, depois, contrato_id, lote, origem | não pode ser alterado nem apagado; `lote` agrupa a operação (requisição ou comando); `origem` diz a tela, o admin ou o comando; ações: criar, alterar, excluir, login, login_falhou, logout |
 
 ## Status do BM
 
 `rascunho → revisao → enviado → aprovado | parcial (com glosa) → liberado`
 `enviado → devolvido` (abre revisão) · `aprovado | parcial | liberado → estornado` (só o último; abre revisão)
+
+Restrição no banco `bm_um_aberto_por_contrato`: no máximo um BM em rascunho, revisão ou enviado por contrato.
+NF (lançamento faturado) só pode ser ligada a BM liberado.
 
 ## Cálculo do BM
 

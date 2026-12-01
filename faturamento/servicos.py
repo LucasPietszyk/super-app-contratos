@@ -5,7 +5,10 @@ Cada valor carrega a sua origem, para separar o que é firme do que é estimativ
   bm_aprovado     BM aprovado/liberado ainda sem NF lançada — firme, vira NF
   bm_em_aprovacao BM em rascunho, revisão interna ou com o cliente — provável
   projecao        projeção lançada à mão (estimativa)
-Projeção de um mês em que o contrato já tem BM aberto ou aprovado é marcada como substituída e não soma.
+  projecao_a_reprogramar  parte da projeção que o BM do mês não cobriu (soma, mas pede reprogramação)
+
+O BM do mês abate a projeção pelo valor (D23): a parte coberta vira "substituída" e não soma; a sobra fica no
+mês como "a reprogramar". BM em rascunho não abate e não soma (aparece só como informação).
 """
 from collections import defaultdict
 from dataclasses import dataclass
@@ -25,9 +28,12 @@ ORIGENS = [
     ("bm_aprovado", "BM aprovado, NF a emitir"),
     ("bm_em_aprovacao", "BM em aprovação"),
     ("projecao", "Projeção"),
+    ("projecao_a_reprogramar", "Projeção a reprogramar"),
 ]
 FIRMES = {"faturado", "bm_aprovado"}
-ROTULO = dict(ORIGENS) | {"projecao_substituida": "Projeção substituída pelo BM"}
+NAO_SOMAM = {"projecao_substituida", "bm_rascunho"}
+ROTULO = dict(ORIGENS) | {"projecao_substituida": "Projeção substituída pelo BM",
+                          "bm_rascunho": "BM em rascunho (não soma; vale a projeção)"}
 
 
 def dia_nf():
@@ -65,7 +71,7 @@ class Linha:
 
     @property
     def soma(self):
-        return self.origem != "projecao_substituida"
+        return self.origem not in NAO_SOMAM
 
 
 def _prazo(contrato):
@@ -82,27 +88,47 @@ def data_recebimento(contrato, competencia, data_nf=None):
 def linhas_do_contrato(contrato):
     linhas = []
     bms = list(contrato.bms.exclude(status__in=(BM.Status.DEVOLVIDO, BM.Status.ESTORNADO)))
-    meses_com_bm = {mes(b.competencia) for b in bms}
-    faturados_bm = set(contrato.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO)
-                       .exclude(bm=None).values_list("bm_id", flat=True))
-    for l in contrato.lancamentos.select_related("bm"):
-        receber = calc.dinheiro(l.valor_receber)
-        quando = l.recebido_em or l.data_recebimento or data_recebimento(contrato, l.competencia, l.data_nf)
-        if l.tipo == Lancamento.Tipo.FATURADO:
-            origem = "faturado"
-        else:
-            origem = "projecao_substituida" if mes(l.competencia) in meses_com_bm else "projecao"
-        linhas.append(Linha(contrato, origem, mes(l.competencia), l.descricao, calc.dinheiro(l.valor_nf), receber,
-                            quando, l, bool(l.recebido_em)))
+    nfs_de_bm = {}  # bm_id -> soma das NFs lançadas
+    for l in contrato.lancamentos.filter(tipo=Lancamento.Tipo.FATURADO).exclude(bm=None):
+        nfs_de_bm[l.bm_id] = nfs_de_bm.get(l.bm_id, ZERO) + l.valor_nf
+
+    # Valor que cada mês já tem em BM (fora rascunho): é o que abate a projeção daquele mês.
+    cobertura = defaultdict(lambda: ZERO)
     for b in bms:
-        if b.pk in faturados_bm:
-            continue
-        if b.status in BM.APROVADOS:
+        if b.status == BM.Status.RASCUNHO:
+            origem, valor = "bm_rascunho", bm_servicos.resumo_financeiro(b).liquido
+        elif b.pk in nfs_de_bm:
+            cobertura[mes(b.competencia)] += nfs_de_bm[b.pk]
+            continue  # a NF já está nas linhas de faturado
+        elif b.status in BM.APROVADOS:
             origem, valor = "bm_aprovado", b.liquido or ZERO
         else:
             origem, valor = "bm_em_aprovacao", bm_servicos.resumo_financeiro(b).liquido
+        valor = calc.dinheiro(valor)
+        if origem != "bm_rascunho":
+            cobertura[mes(b.competencia)] += valor
         linhas.append(Linha(contrato, origem, mes(b.competencia), f"{b.rotulo} · {b.get_status_display().lower()}",
-                            calc.dinheiro(valor), calc.dinheiro(valor), data_recebimento(contrato, mes(b.competencia)), b))
+                            valor, valor, data_recebimento(contrato, mes(b.competencia)), b))
+    meses_com_bm = {mes(b.competencia) for b in bms if b.status != BM.Status.RASCUNHO}
+
+    for l in contrato.lancamentos.select_related("bm").order_by("competencia", "id"):
+        fat, receber = calc.dinheiro(l.valor_nf), calc.dinheiro(l.valor_receber)
+        quando = l.recebido_em or l.data_recebimento or data_recebimento(contrato, l.competencia, l.data_nf)
+        m = mes(l.competencia)
+        if l.tipo == Lancamento.Tipo.FATURADO:
+            linhas.append(Linha(contrato, "faturado", m, l.descricao, fat, receber, quando, l, bool(l.recebido_em)))
+            continue
+        if m not in meses_com_bm:
+            linhas.append(Linha(contrato, "projecao", m, l.descricao, fat, receber, quando, l))
+            continue
+        coberto = min(fat, cobertura[m])
+        cobertura[m] -= coberto
+        rec_coberto = calc.dinheiro(receber * coberto / fat) if fat else ZERO
+        if coberto:
+            linhas.append(Linha(contrato, "projecao_substituida", m, l.descricao, coberto, rec_coberto, quando, l))
+        if fat - coberto:
+            linhas.append(Linha(contrato, "projecao_a_reprogramar", m, f"{l.descricao} · não coberta pelo BM do mês",
+                                fat - coberto, receber - rec_coberto, quando, l))
     return sorted(linhas, key=lambda x: (x.competencia, x.origem))
 
 

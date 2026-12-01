@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max, Sum
 
 from contratos.models import ItemContrato
@@ -199,14 +199,20 @@ def _evento(bm, de, para, usuario, comentario=""):
 @transaction.atomic
 def criar_bm(contrato, competencia, usuario, periodo_inicio=None, periodo_fim=None):
     exigir(usuario, "elaborar_bm")
+    # Trava a linha do contrato: duas criações simultâneas esperam uma pela outra.
+    type(contrato).objects.select_for_update().filter(pk=contrato.pk).first()
     if contrato.bms.filter(status__in=BM.ABERTOS).exists():
         raise RegraViolada("Já existe um BM em andamento neste contrato. Conclua ou devolva antes de abrir outro.")
     revisao = contrato.revisao_vigente()
     if revisao is None:
         raise RegraViolada("O contrato ainda não tem itens aprovados. Importe a EAP antes de medir.")
     numero = (contrato.bms.aggregate(m=Max("numero"))["m"] or 0) + 1
-    bm = BM.objects.create(contrato=contrato, numero=numero, competencia=competencia.replace(day=1),
-                           periodo_inicio=periodo_inicio, periodo_fim=periodo_fim)
+    try:
+        with transaction.atomic():
+            bm = BM.objects.create(contrato=contrato, numero=numero, competencia=competencia.replace(day=1),
+                                   periodo_inicio=periodo_inicio, periodo_fim=periodo_fim)
+    except IntegrityError:
+        raise RegraViolada("Outro BM acabou de ser aberto neste contrato. Atualize a página.")
     BMItem.objects.bulk_create([BMItem(bm=bm, item=i) for i in folhas(revisao)])
     _evento(bm, "", S.RASCUNHO, usuario, "BM criado")
     return bm

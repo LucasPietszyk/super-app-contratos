@@ -77,9 +77,26 @@ class ContratoRevisaoAdmin(admin.ModelAdmin):
     list_display = ("contrato", "numero", "origem", "valor_total", "aprovada", "aprovada_em")
     readonly_fields = ("aprovada_em",)
 
+    # Revisão já aprovada é histórico contratual: muda só por nova revisão (aditivo), nunca pelo admin.
+    def has_change_permission(self, request, obj=None):
+        return (obj is None or obj.aprovada_em is None) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return (obj is None or obj.aprovada_em is None) and super().has_delete_permission(request, obj)
+
 
 @admin.register(ItemContrato)
 class ItemContratoAdmin(admin.ModelAdmin):
     list_display = ("codigo", "descricao", "contrato", "revisao", "unidade", "quantidade", "valor", "criterio")
     list_filter = ("contrato", "criterio", "vinculo_financeiro")
     search_fields = ("codigo", "descricao")
+
+    # Item de revisão aprovada ou já medido não se edita pelo admin.
+    def _travado(self, obj):
+        return obj is not None and (obj.revisao.aprovada_em is not None or obj.medicoes.exists())
+
+    def has_change_permission(self, request, obj=None):
+        return not self._travado(obj) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not self._travado(obj) and super().has_delete_permission(request, obj)
