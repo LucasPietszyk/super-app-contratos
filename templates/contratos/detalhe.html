@@ -18,7 +18,7 @@
   <div class="card"><span>Liberado para faturar (líquido)</span><b data-money>R$ {{ ind.liberado_liquido|brl }}</b></div>
   {% if ver_margem %}<div class="card"><span>Margem orçada</span><b>{% if ind.custo_orcado %}{{ ind.margem_orcada|pct }}{% else %}–{% endif %}</b><small>{% if ind.custo_orcado %}resultado <span data-money>R$ {{ ind.resultado_orcado|brl0 }}</span>{% else %}custo orçado não informado{% endif %}</small></div>{% endif %}
 </div>
-<nav class="abas contract-tabs" aria-label="Seções do contrato">{% for k, t in abas %}<a href="?aba={{ k }}" class="{% if aba == k %}ativo{% endif %}"{% if aba == k %} aria-current="page"{% endif %}>{{ t }}</a>{% endfor %}</nav>
+<nav class="abas contract-tabs" aria-label="Seções do contrato">{% for k, t in abas %}<a href="?aba={{ k }}" class="{% if aba == k %}ativo{% endif %}"{% if aba == k %} aria-current="page"{% endif %}>{% if k == "bm" %}Medições{% elif k == "itens" %}Itens / EAP{% elif k == "faturamento" %}Planejamento e faturamento{% else %}{{ t }}{% endif %}</a>{% endfor %}</nav>
 
 {% if em_breve %}
   <div class="painel vazio"><h2>{{ abas|get_aba:aba }}</h2><p>Disponível na {{ em_breve }}</p></div>
@@ -130,12 +130,14 @@
   </table></div>
 
 {% elif aba == "faturamento" %}
+  <div class="panel-head"><div><h2>Planejamento e faturamento do contrato</h2><p>Registre as projeções neste contrato e acompanhe os BMs e notas fiscais relacionados.</p></div>{% if pode.ver_previsao %}<a class="btn" href="{% url 'previsao' %}">Ver carteira consolidada</a>{% endif %}</div>
   <div class="cards">
     <div class="card"><span>Valor do contrato</span><b>R$ {{ ind.vigente|brl0 }}</b></div>
     <div class="card"><span>Faturado (NFs emitidas)</span><b data-money>R$ {{ tot_fat.faturado|brl0 }}</b></div>
     <div class="card destaque"><span>Firme (NF + BM aprovado)</span><b data-money>R$ {{ tot_fat.firme|brl0 }}</b></div>
     <div class="card"><span>Projeção e BM em aprovação</span><b data-money>R$ {{ tot_fat.projecao|brl0 }}</b></div>
   </div>
+  <div class="panel-head"><div><h2>Cronograma financeiro</h2><p>Projeções, medições e notas fiscais deste contrato.</p></div>{% if pode.lancar_faturamento %}<a class="btn p" href="#contract-finance-entry">+ Novo lançamento</a>{% endif %}</div>
   <div class="tabela" style="margin-bottom:16px"><table class="compacta">
     <thead><tr><th>Mês</th><th>Origem</th><th>Descrição</th><th class="n">Faturamento (R$)</th><th class="n">Recebimento (R$)</th><th>Recebe em</th><th></th></tr></thead>
     <tbody>{% for l in linhas_fat %}<tr><td>{{ l.competencia|date:"m/Y" }}</td><td><span class="parte o-{{ l.origem }}" style="border-right:0;border-left:3px solid var(--c);padding-left:6px">{{ l.rotulo }}</span></td>
@@ -146,7 +148,7 @@
     {% empty %}<tr><td colspan="7" class="vazio">Nenhum faturamento ou projeção lançado.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if pode.lancar_faturamento %}
-  <form class="painel" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
+  <form class="painel" id="contract-finance-entry" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
     <h2>Registrar projeção ou nota fiscal</h2><p class="mut">Cadastre a previsão neste contrato; ela aparece automaticamente no consolidado. Para uma NF emitida, vincule o BM quando aplicável.</p>
     <div class="form-linha">
       <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
