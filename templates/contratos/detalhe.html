@@ -1,8 +1,8 @@
-{% extends "base.html" %}{% load formatos %}
+{% extends "base.html" %}{% load formatos static %}
 {% block titulo %}{{ c.codigo }}{% endblock %}
 {% block migalha %}<a href="{% url 'contratos' %}" class="mut">Contratos</a> › <b>{{ c.codigo }}</b>{% endblock %}
 {% block conteudo %}
-<div class="cab">
+<div class="cab contract-heading">
   <div><h1>{{ c.codigo }} · {{ c.titulo }}</h1>
     <p>{{ c.cliente }} · {% include "includes/status.html" with s=c.status rotulo=c.get_status_display %} · BM: {{ c.get_modelo_bm_display }}{% if c.pedido_compra %} · Pedido {{ c.pedido_compra }}{% endif %}</p></div>
   <div class="acoes">
@@ -11,19 +11,19 @@
   </div>
 </div>
 
-<nav class="abas">{% for k, t in abas %}<a href="?aba={{ k }}" class="{% if aba == k %}ativo{% endif %}">{{ t }}</a>{% endfor %}</nav>
+<div class="cards contract-kpis">
+  <div class="card destaque"><span>Valor vigente</span><b data-money>R$ {{ ind.vigente|brl }}</b><small>próprio <span data-money>{{ ind.vigente_proprio|brl0 }}</span> · direto <span data-money>{{ ind.vigente_direto|brl0 }}</span></small></div>
+  <div class="card"><span>Medido e aprovado</span><b data-money>R$ {{ ind.medido|brl }}</b><small>{{ ind.pct_medido|pct }} do vigente</small></div>
+  <div class="card"><span>Residual a medir</span><b data-money>R$ {{ ind.residual_a_medir|brl }}</b></div>
+  <div class="card"><span>Liberado para faturar (líquido)</span><b data-money>R$ {{ ind.liberado_liquido|brl }}</b></div>
+  {% if ver_margem %}<div class="card"><span>Margem orçada</span><b>{% if ind.custo_orcado %}{{ ind.margem_orcada|pct }}{% else %}–{% endif %}</b><small>{% if ind.custo_orcado %}resultado <span data-money>R$ {{ ind.resultado_orcado|brl0 }}</span>{% else %}custo orçado não informado{% endif %}</small></div>{% endif %}
+</div>
+<nav class="abas contract-tabs" aria-label="Seções do contrato">{% for k, t in abas %}<a href="?aba={{ k }}" class="{% if aba == k %}ativo{% endif %}"{% if aba == k %} aria-current="page"{% endif %}>{{ t }}</a>{% endfor %}</nav>
 
 {% if em_breve %}
   <div class="painel vazio"><h2>{{ abas|get_aba:aba }}</h2><p>Disponível na {{ em_breve }}</p></div>
 
 {% elif aba == "resumo" %}
-<div class="cards">
-  <div class="card destaque"><span>Valor vigente</span><b>R$ {{ ind.vigente|brl }}</b><small>próprio {{ ind.vigente_proprio|brl0 }} · direto {{ ind.vigente_direto|brl0 }}</small></div>
-  <div class="card"><span>Medido e aprovado</span><b>R$ {{ ind.medido|brl }}</b><small>{{ ind.pct_medido|pct }} do vigente</small></div>
-  <div class="card"><span>Residual a medir</span><b>R$ {{ ind.residual_a_medir|brl }}</b></div>
-  <div class="card"><span>Liberado para faturar (líquido)</span><b>R$ {{ ind.liberado_liquido|brl }}</b></div>
-  {% if ver_margem %}<div class="card"><span>Margem orçada</span><b>{% if ind.custo_orcado %}{{ ind.margem_orcada|pct }}{% else %}–{% endif %}</b><small>{% if ind.custo_orcado %}resultado R$ {{ ind.resultado_orcado|brl0 }}{% else %}custo orçado não informado{% endif %}</small></div>{% endif %}
-</div>
 <div class="grade2">
   <section class="painel">
     <h2>Adiantamento e retenção</h2>
@@ -38,7 +38,7 @@
     <div class="tabela"><table><thead><tr><th>BM</th><th>Competência</th><th>Status</th><th class="n">Medição (R$)</th><th class="n">Líquido NF (R$)</th></tr></thead><tbody>
     {% for b in bms|slice:":6" %}<tr><td><a href="{% url 'bm' b.pk %}">{{ b.rotulo }}</a></td><td>{{ b.competencia|date:"m/Y" }}</td>
       <td>{% include "includes/status.html" with s=b.status rotulo=b.get_status_display %}</td>
-      <td class="n">{{ b.medicao_aprovada|brl }}</td><td class="n">{{ b.liquido|brl }}</td></tr>{% endfor %}
+      <td class="n" data-money>{{ b.medicao_aprovada|brl }}</td><td class="n" data-money>{{ b.liquido|brl }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<p class="mut">Nenhum BM ainda.</p>{% endif %}
   </section>
@@ -116,7 +116,7 @@
 {% elif aba == "bm" %}
   {% if pode.elaborar_bm and c.revisao_vigente and not bm_aberto %}
   <form class="painel form-linha" method="post" action="{% url 'bm_novo' c.pk %}">{% csrf_token %}
-    <label>Competência<input type="month" name="competencia" required></label>
+    <label>Competência da medição<input type="month" name="competencia" required aria-describedby="bm-competencia-help"><small id="bm-competencia-help">Mês e ano dos serviços medidos. Ex.: 11/2026, ainda que a NF saia em dezembro.</small></label>
     <button class="btn p">Abrir novo BM</button>
     <span class="mut">O BM nasce com todos os itens da revisão vigente e o acumulado dos BMs aprovados.</span>
   </form>
@@ -125,33 +125,33 @@
     <thead><tr><th>BM</th><th>Competência</th><th>Status</th><th class="n">Medição (R$)</th><th class="n">Retenção</th><th class="n">Amortização</th><th class="n">Líquido NF (R$)</th></tr></thead>
     <tbody>{% for b in bms %}<tr><td><a href="{% url 'bm' b.pk %}"><b>{{ b.rotulo }}</b></a></td><td>{{ b.competencia|date:"m/Y" }}</td>
       <td>{% include "includes/status.html" with s=b.status rotulo=b.get_status_display %}</td>
-      <td class="n">{{ b.medicao_aprovada|brl }}</td><td class="n">{{ b.retencao|brl }}</td><td class="n">{{ b.amortizacao|brl }}</td><td class="n">{{ b.liquido|brl }}</td></tr>
+      <td class="n" data-money>{{ b.medicao_aprovada|brl }}</td><td class="n">{{ b.retencao|brl }}</td><td class="n">{{ b.amortizacao|brl }}</td><td class="n" data-money>{{ b.liquido|brl }}</td></tr>
     {% empty %}<tr><td colspan="7" class="vazio">Nenhum BM neste contrato.</td></tr>{% endfor %}</tbody>
   </table></div>
 
 {% elif aba == "faturamento" %}
   <div class="cards">
     <div class="card"><span>Valor do contrato</span><b>R$ {{ ind.vigente|brl0 }}</b></div>
-    <div class="card"><span>Faturado (NFs emitidas)</span><b>R$ {{ tot_fat.faturado|brl0 }}</b></div>
-    <div class="card destaque"><span>Firme (NF + BM aprovado)</span><b>R$ {{ tot_fat.firme|brl0 }}</b></div>
-    <div class="card"><span>Projeção e BM em aprovação</span><b>R$ {{ tot_fat.projecao|brl0 }}</b></div>
+    <div class="card"><span>Faturado (NFs emitidas)</span><b data-money>R$ {{ tot_fat.faturado|brl0 }}</b></div>
+    <div class="card destaque"><span>Firme (NF + BM aprovado)</span><b data-money>R$ {{ tot_fat.firme|brl0 }}</b></div>
+    <div class="card"><span>Projeção e BM em aprovação</span><b data-money>R$ {{ tot_fat.projecao|brl0 }}</b></div>
   </div>
   <div class="tabela" style="margin-bottom:16px"><table class="compacta">
     <thead><tr><th>Mês</th><th>Origem</th><th>Descrição</th><th class="n">Faturamento (R$)</th><th class="n">Recebimento (R$)</th><th>Recebe em</th><th></th></tr></thead>
     <tbody>{% for l in linhas_fat %}<tr><td>{{ l.competencia|date:"m/Y" }}</td><td><span class="parte o-{{ l.origem }}" style="border-right:0;border-left:3px solid var(--c);padding-left:6px">{{ l.rotulo }}</span></td>
       <td>{{ l.descricao }}{% if l.ref.obs_descontos %}<br><small class="mut">descontos: {{ l.ref.obs_descontos }}</small>{% endif %}{% if l.origem == "faturado" %}<br><small class="mut">{% if l.ref.numero %}NF {{ l.ref.numero }} · {% endif %}{{ l.ref.empresa.nome }}</small>{% endif %}</td>
-      <td class="n">{{ l.faturamento|brl }}</td><td class="n">{{ l.recebimento|brl }}</td><td>{{ l.data_recebimento|date:"d/m/Y" }}{% if l.recebido %} ✓{% endif %}</td>
+      <td class="n" data-money>{{ l.faturamento|brl }}</td><td class="n" data-money>{{ l.recebimento|brl }}</td><td>{{ l.data_recebimento|date:"d/m/Y" }}{% if l.recebido %} ✓{% endif %}</td>
       <td>{% if pode.lancar_faturamento and l.ref.tipo == "projecao" %}<form method="post" action="{% url 'excluir_lancamento' l.ref.pk %}">{% csrf_token %}<button class="btn mini perigo" title="Remover projeção">remover</button></form>{% endif %}
         {% if pode.lancar_faturamento and l.origem == "faturado" %}<form method="post" action="{% url 'cancelar_nf' l.ref.pk %}" style="display:flex;gap:4px">{% csrf_token %}<input name="motivo" placeholder="motivo" required style="width:110px" aria-label="Motivo do cancelamento"><button class="btn mini perigo" title="Cancelar NF">cancelar NF</button></form>{% endif %}</td></tr>
     {% empty %}<tr><td colspan="7" class="vazio">Nenhum faturamento ou projeção lançado.</td></tr>{% endfor %}</tbody>
   </table></div>
   {% if pode.lancar_faturamento %}
   <form class="painel" method="post" action="{% url 'lancar_faturamento' c.pk %}">{% csrf_token %}
-    <h2>Lançar</h2>
+    <h2>Registrar projeção ou nota fiscal</h2><p class="mut">Cadastre a previsão neste contrato; ela aparece automaticamente no consolidado. Para uma NF emitida, vincule o BM quando aplicável.</p>
     <div class="form-linha">
       <label>Tipo<select name="tipo"><option value="projecao">Projeção</option><option value="faturado">NF emitida</option><option value="adiantamento">NF de adiantamento</option></select></label>
       <label>Empresa (NF)<select name="empresa">{% for e in empresas_nf %}<option value="{{ e.pk }}">{{ e.nome }}</option>{% endfor %}</select></label>
-      <label>Mês<input type="month" name="competencia" required></label>
+      <label>Competência<input type="month" name="competencia" required><small>Mês de referência do lançamento.</small></label>
       <label>Descrição<input name="descricao" placeholder="ex.: Montagem 30%" style="width:220px"></label>
       <label>Valor da NF (R$)<input class="med" name="valor_nf" inputmode="decimal" required style="width:130px"></label>
       <label>Descontos no recebimento (R$)<input class="med" name="descontos" inputmode="decimal" value="0" style="width:130px"></label>
