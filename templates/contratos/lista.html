@@ -1,8 +1,9 @@
-{% extends "base.html" %}{% load formatos %}
+{% extends "base.html" %}{% load formatos static l10n %}
 {% block titulo %}Contratos{% endblock %}
-{% block migalha %}<h1>Contratos</h1>{% endblock %}
+{% block migalha %}<span class="mut">Operação / Contratos</span>{% endblock %}
 {% block conteudo %}
-<div class="cab">
+<div class="dashboard-intro"><div><div class="eyebrow">Gestão de contratos</div><h1>Carteira de contratos</h1><p>Encontre um contrato e acompanhe o avanço das medições.</p></div></div>
+<div class="cab contract-tools"><div class="contract-search"><label for="contract-search">Buscar nesta carteira</label><input id="contract-search" type="search" placeholder="Código, cliente ou projeto" autocomplete="off"><small class="mut" id="contract-count" role="status"></small></div>
   <form class="form-linha" method="get"><label>Status<select name="status" onchange="this.form.submit()">
     <option value="">Todos</option>
     <option value="rascunho"{% if status == 'rascunho' %} selected{% endif %}>Rascunho</option>
@@ -10,12 +11,13 @@
     <option value="encerrado"{% if status == 'encerrado' %} selected{% endif %}>Encerrado</option></select></label></form>
   {% if pode.administrar or pode.editar_contrato %}<a class="btn p" href="/admin/contratos/contrato/add/">+ Novo contrato</a>{% endif %}
 </div>
-<div class="tabela"><table>
-  <thead><tr><th>Código</th><th>Título</th><th>Cliente</th><th>Status</th><th>Modelo de BM</th><th class="n">Vigente (R$)</th><th class="n">Medido (R$)</th><th class="n">Residual (R$)</th></tr></thead>
+<div class="tabela contract-list"><table id="contract-list">
+  <thead><tr><th>Código</th><th>Título</th><th>Cliente</th><th>Status</th><th>Modelo de BM</th><th>Avanço medido</th><th class="n">Vigente (R$)</th><th class="n">Medido (R$)</th><th class="n">Residual (R$)</th></tr></thead>
   <tbody>{% for c, i in linhas %}
-    <tr><td><a href="{% url 'contrato' c.pk %}"><b>{{ c.codigo }}</b></a></td><td>{{ c.titulo }}</td><td>{{ c.cliente }}</td>
-      <td>{% include "includes/status.html" with s=c.status rotulo=c.get_status_display %}</td><td>{{ c.get_modelo_bm_display }}</td>
-      <td class="n">{{ i.vigente|brl }}</td><td class="n">{{ i.medido|brl }}</td><td class="n">{{ i.residual_a_medir|brl }}</td></tr>
-  {% empty %}<tr><td colspan="8" class="vazio">Nenhum contrato encontrado.</td></tr>{% endfor %}</tbody>
+    <tr data-contract-row data-search="{{ c.codigo }} {{ c.titulo }} {{ c.cliente }}"><td><a href="{% url 'contrato' c.pk %}"><b>{{ c.codigo }}</b></a></td><td>{{ c.titulo }}</td><td>{{ c.cliente }}</td>
+      <td>{% include "includes/status.html" with s=c.status rotulo=c.get_status_display %}</td><td>{{ c.get_modelo_bm_display }}</td><td><div class="barra" aria-hidden="true"><i style="width:{{ i.pct_medido|floatformat:0|unlocalize }}%"></i></div><small>{{ i.pct_medido|pct }}</small></td>
+      <td class="n" data-money>{{ i.vigente|brl }}</td><td class="n" data-money>{{ i.medido|brl }}</td><td class="n" data-money>{{ i.residual_a_medir|brl }}</td></tr>
+  {% empty %}<tr><td colspan="9" class="vazio">Nenhum contrato encontrado.</td></tr>{% endfor %}<tr id="contract-no-match" hidden><td colspan="9" class="vazio">Nenhum contrato corresponde à busca.</td></tr></tbody>
 </table></div>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/contract-list-ui.js' %}" defer></script>{% endblock %}
